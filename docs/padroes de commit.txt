@@ -1,0 +1,38 @@
+feat: Novos recursos
+- novo recurso: :sparkles:
+
+
+fix: solucionando problemas
+- bugfix: :bug:
+
+
+docs: adicao de documentos
+- documentacao: :books:
+
+
+style: formatacao do codigo
+- renomear/mover: :truck:
+- revisao de estilo: :lipstick:
+
+
+refactor: refatoracao de codigo, sem alteracao da funcionalidade
+- alteracoes de revisao: :ok_hand:
+- refatoracao: :recycle:
+
+
+build: modificacoes em arquivos de build ou dependencias
+- adicionando dependencia: :heavy_plus_sign:
+- removendo dependencia: :heavy_minus_sign:
+
+
+test: alteracoes em test
+- testes: :test_tube:
+
+
+chore: atualizacoes de tarefas de build, configuracoes ou pacotes
+- configuraccoes: :wrench:
+
+
+outros
+- em progresso: :construction:
+- revertendo mundacas: :boom:
