@@ -5,16 +5,17 @@ Descrição
 Data
 Status
 
-## Contexto
+## Contexto (opcional)
 contexto
 
 ## Decisão
 decisão
 
-## Alternativas
+## Alternativas (opcional)
 1 - alternativa1
 2 - alternativa2
 
 ## Consequencia
 consequencia
 
+git
