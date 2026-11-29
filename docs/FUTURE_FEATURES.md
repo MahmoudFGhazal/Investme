@@ -38,23 +38,6 @@ Automatizar a obtenção de informações financeiras, reduzindo a necessidade d
 - Consultar informações de diferentes instituições em um único ambiente.
 - Utilizar APIs disponibilizadas por instituições financeiras e pelo Open Finance Brasil.
 
-## 3. Arquitetura multiusuário
-
-**Descrição:**
-
-Evoluir a estrutura atual para permitir que múltiplos usuários utilizem a plataforma simultaneamente, mantendo o isolamento e a segurança de seus respectivos dados.
-
-**Objetivo:**
-
-Preparar o Investme para uma possível disponibilização comercial, permitindo o cadastro de novos usuários sem comprometer a integridade das informações individuais.
-
-**Possibilidades futuras:**
-- Cadastro e gerenciamento de usuários.
-- Isolamento de dados por usuário.
-- Diferentes níveis de acesso e permissões.
-- Gerenciamento de sessões e dispositivos.
-- Estrutura de planos e assinaturas.
-
 ---
 
 ## Considerações
