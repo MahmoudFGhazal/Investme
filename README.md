@@ -35,7 +35,7 @@
 
 ## Descrição do Projeto
 
-O **Investme** é um sistema desenvolvido pelo grupo Ghazal para ajudar as pessoas a gerenciarem seus investimentos e a atingirem seus objetivos financeiros.
+O **Investme** é um sistema desenvolvido pelo grupo GL para ajudar as pessoas a gerenciarem seus investimentos e a atingirem seus objetivos financeiros.
 
 A plataforma permite armazenar e acompanhar a carteira do usuário, disponibiliza a atualização dos índices financeiros utilizados e oferece uma visualização clara da evolução do patrimônio. Com isso, busca proporcionar uma melhor compreensão da situação financeira atual e apoiar decisões conscientes e assertivas.
 
