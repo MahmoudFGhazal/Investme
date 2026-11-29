@@ -3,6 +3,7 @@
 Descrição
 
 Data
+
 Status
 
 ## Contexto (opcional)
@@ -12,10 +13,8 @@ contexto
 decisão
 
 ## Alternativas (opcional)
-1 - alternativa1
-2 - alternativa2
+1. alternativa1
+2. alternativa2
 
 ## Consequencia
 consequencia
-
-git
