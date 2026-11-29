@@ -41,3 +41,7 @@ As integrações com sistemas externos também deverão seguir os princípios da
 - Possibilidade de extrair módulos para serviços independentes futuramente, caso exista necessidade.
 
 - Exige disciplina na definição dos limites e contratos entre os módulos.
+
+- Maior esforço inicial na definição da estrutura e das responsabilidades de cada módulo.
+
+- Possibilidade de aumento da complexidade estrutural caso sejam criadas abstrações desnecessárias.
