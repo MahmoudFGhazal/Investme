@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black" alt="React e TypeScript">
   <img src="https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white" alt="Vite">
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-AGPL--3.0-blue" alt="Licença AGPL-3.0"></a>
+  <a href="LICENSE"><img src="https://polyformproject.org/licenses/noncommercial/1.0.0" alt="Licença PolyForm Noncommercial License 1.0.0"></a>
 </p>
 
 ---
@@ -130,8 +130,8 @@ Ainda não há pessoas contribuidoras. Contribuições serão bem-vindas quando 
 
 ## Licença
 
-Este projeto está licenciado sob a [PolyForm Noncommercial License 1.0.0](LICENSE).
+Este projeto está licenciado sob a [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
 
 Você pode usar, estudar e modificar o Investme para fins não comerciais. O uso comercial, incluindo a venda do projeto ou de versões modificadas, não é permitido sem autorização prévia das desenvolvedoras.
 
-Veja o arquivo [LICENSE](LICENSE) para o texto completo.
+Veja o arquivo [LICENSE](https://polyformproject.org/licenses/noncommercial/1.0.0) para o texto completo.
