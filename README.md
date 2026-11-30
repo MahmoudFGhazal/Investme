@@ -121,9 +121,9 @@ Ainda não há pessoas contribuidoras. Contribuições serão bem-vindas quando 
   <tr>
     <td align="center">
       <!-- 🖼️ FOTO DE PERFIL: adicionar em docs/images/dev-mahas.png (ou usar a foto do GitHub) -->
-      <img src="docs/images/dev-mahas.png" width="100" alt="Foto de Mahas"><br>
+      <img src="https://avatars.githubusercontent.com/u/178673727?v=4" width="100" alt="Foto de Mahas"><br>
       <b>Mahas</b><br>
-      <a href="https://github.com/SEU-USUARIO">GitHub</a>
+      <a href="https://github.com/MahmoudFGhazal">GitHub</a>
     </td>
   </tr>
 </table>
