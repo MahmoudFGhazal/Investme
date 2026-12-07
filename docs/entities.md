@@ -21,7 +21,7 @@ Representa a identidade de um usuário dentro do sistema de autenticação.
 
 ---
 
-# 2. Contexto: Carteira
+# 2. Contexto: Portfolio
 
 Responsável pelo gerenciamento dos investimentos realizados pelos usuários, incluindo posições, movimentações e contas de custódia.
 
@@ -344,3 +344,61 @@ Representa o processo de determinação dos impostos devidos a partir das opera�
 - `TaxRate`: representa alíquotas aplicadas.
 - `TaxPeriod`: representa o período de apuração.
 - `TaxStatus`: representa o estado da apuração.
+
+---
+
+# 7. Contexto: Obrigações
+
+Responsável pelo gerenciamento das obrigações financeiras do usuário, abrangendo valores a pagar e valores a receber. Controla os valores, prazos, parcelas e pagamentos ou recebimentos, além de emitir notificações sobre vencimentos e pendências.
+
+## 6.1. Entidades
+
+### Obrigações Financeiras
+
+Representa um compromisso financeiro assumido pelo usuário, seja uma dívida que ele precisa pagar ou um valor que tem direito a receber.
+
+**Responsabilidades:**
+- Registrar e gerenciar obrigações financeiras.
+- Identificar as partes envolvidas, como credor e devedor.
+- Definir o valor total da obrigação e seu saldo pendente.
+- Gerenciar as condições financeiras, como taxas de juros, multas e descontos.
+- Calcular a atualização dos valores conforme as condições estabelecidas.
+- Acompanhar a situação da obrigação, como pendente, parcialmente quitada ou finalizada.
+
+**Objetos de Valor:**
+- `Money`: representa valores monetários.
+- `InterestRate`: representa a taxa de juros aplicada à obrigação.
+- `PaymentTerms`: representa as condições e regras de pagamento.
+- `ObligationType`: representa o tipo da obrigação, indicando se é um valor a pagar ou a receber.
+- `ObligationStatus`: representa o estado atual da obrigação.
+
+### Parcelas
+
+Representa partes que devem ser pagas separadas das obrigações financeiras.
+
+**Responsabilidades:**
+- Registrar os valores dividos em periodos para pagar a divida como um todo.
+- Identificar o devedor ou o recebedor
+
+**Objetos de Valor:**
+- `Money`: representa valores monetários da parcela.
+- `DueDate`: representa a data de vencimento da parcela.
+- `PaymentDate`: representa a data em que a parcela foi paga ou recebida.
+- `InstallmentStatus`: representa o estado atual da parcela.
+
+
+## 4.2. Agregados
+
+### Agregado: Obrigação Financeira
+
+**Descrição:**
+
+Responsável por gerenciar os compromissos financeiros do usuário, controlando valores a pagar e a receber, suas condições financeiras, parcelas e respectivos pagamentos ou recebimentos.
+
+**Entidade Raiz:**
+- Obrigação Financeira.
+
+**Entidades:**
+- Parcela.
+
+---
