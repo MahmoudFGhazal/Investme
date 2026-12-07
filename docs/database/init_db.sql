@@ -214,15 +214,15 @@ CREATE TABLE "taxation"."tax_assessment" (
   "tas_period" date NOT NULL,
   "tas_total_basis" numeric(18,2) NOT NULL DEFAULT 0,
   "tas_total_tax" numeric(18,2) NOT NULL DEFAULT 0,
+  "tas_due_date" date,
   "tas_calculated_at" timestamptz NOT NULL DEFAULT (now())
 );
 
 CREATE TABLE "taxation"."tax_loss_balance" (
-  "tlb_id" uuid PRIMARY KEY,
+  "tlb_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
   "tlb_usr_id" uuid NOT NULL,
   "tlb_tcl_id" uuid NOT NULL,
   "tlb_balance" decimal(15,2) NOT NULL DEFAULT 0,
-  "tas_due_date" date,
   "tlb_updated_at" timestamptz NOT NULL DEFAULT (now())
 );
 
@@ -307,6 +307,7 @@ CREATE TABLE "catalog"."offer" (
   "ofe_maturity_date" date,
   "ofe_grace_period_days" int,
   "ofe_min_amount" numeric(18,2),
+  "ofe_is_default" boolean NOT NULL default false,
   "ofe_valid_from" timestamptz NOT NULL,
   "ofe_valid_until" timestamptz,
   "ofe_created_at" timestamptz NOT NULL DEFAULT (now())
@@ -582,7 +583,14 @@ CREATE TABLE "market"."index_rate" (
   "ira_collected_at" timestamptz NOT NULL DEFAULT (now())
 );
 
-CREATE UNIQUE INDEX ON "taxation"."tax_rule" ("tru_tre_id", "tru_code");
+CREATE UNIQUE INDEX uq_tax_rule_regime_code
+ON taxation.tax_rule (tru_tre_id, tru_code);
+
+CREATE INDEX idx_tax_rule_version_rule_validity
+ON taxation.tax_rule_version (trv_tru_id, trv_valid_from);
+
+CREATE INDEX idx_tax_rule_classification_classification
+ON taxation.tax_rule_classification (trc_tcl_id);
 
 CREATE INDEX ON "taxation"."tax_rule_version" ("trv_tru_id", "trv_valid_from");
 
@@ -601,6 +609,10 @@ CREATE INDEX ON "catalog"."financial_instrument" ("fin_acl_id");
 CREATE INDEX ON "catalog"."financial_instrument" ("fin_type");
 
 CREATE INDEX ON "catalog"."offer" ("ofe_fin_id", "ofe_bro_id");
+
+CREATE UNIQUE INDEX uq_offer_default
+ON "catalog"."offer" ("ofe_fin_id", "ofe_bro_id")
+WHERE "ofe_is_default" = true;
 
 CREATE UNIQUE INDEX ON "portfolio"."portfolio" ("por_usr_id", "por_name");
 
@@ -656,6 +668,9 @@ CREATE INDEX ON "market"."quote" ("quo_fin_id", "quo_reference_date");
 
 CREATE UNIQUE INDEX ON "market"."index_rate" ("ira_bin_id", "ira_dpr_id", "ira_reference_date");
 
+CREATE UNIQUE INDEX uq_installment_debt_number
+ON debt.installment (inl_deb_id, inl_number);
+
 COMMENT ON TABLE "taxation"."tax_rule_version" IS 'Não permitir sobreposição de períodos de vigência
 para a mesma regra e combinação de condições.
 
@@ -681,9 +696,10 @@ COMMENT ON COLUMN "catalog"."investment_fund"."ifu_tax_id" IS 'Fund CNPJ';
 
 COMMENT ON COLUMN "catalog"."investment_fund"."ifu_category" IS 'Fixed income, multimarket, equity, pension...';
 
-COMMENT ON TABLE "catalog"."offer" IS 'Contracted condition. Immutable once created: if the condition changes, create a new offer.
-For stocks/crypto, use a default offer (broker + instrument, no conditions).
-';
+COMMENT ON TABLE "catalog"."offer" IS 'Represents an investment offer from a broker for a financial instrument.
+Commercial conditions should be preserved once created.
+Changes in availability and validity period must be controlled.
+Create a new offer when commercial conditions change.';
 
 COMMENT ON COLUMN "catalog"."offer"."ofe_index_percentage" IS 'e.g. 107.000 = 107% of CDI';
 
@@ -735,7 +751,11 @@ COMMENT ON COLUMN "market"."index_rate"."ira_value" IS 'Rate in % for the period
 
 ALTER TABLE "identity"."user_session" ADD FOREIGN KEY ("ses_usr_id") REFERENCES "identity"."app_user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "identity"."app_user" ADD FOREIGN KEY ("usr_id") REFERENCES "identity"."user_security_state" ("uss_usr_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "identity"."user_security_state"
+ADD CONSTRAINT fk_user_security_state_user
+FOREIGN KEY ("uss_usr_id")
+REFERENCES "identity"."app_user" ("usr_id")
+ON DELETE CASCADE;
 
 ALTER TABLE "identity"."login_attempt" ADD FOREIGN KEY ("lat_usr_id") REFERENCES "identity"."app_user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
 
@@ -757,7 +777,11 @@ ALTER TABLE "catalog"."financial_instrument" ADD FOREIGN KEY ("fin_tcl_id") REFE
 
 ALTER TABLE "catalog"."financial_instrument" ADD FOREIGN KEY ("fin_bin_id") REFERENCES "catalog"."benchmark_index" ("bin_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "catalog"."financial_instrument" ADD FOREIGN KEY ("fin_id") REFERENCES "catalog"."investment_fund" ("ifu_fin_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "catalog"."investment_fund"
+ADD CONSTRAINT fk_investment_fund_instrument
+FOREIGN KEY ("ifu_fin_id")
+REFERENCES "catalog"."financial_instrument" ("fin_id")
+ON DELETE CASCADE;
 
 ALTER TABLE "catalog"."offer" ADD FOREIGN KEY ("ofe_fin_id") REFERENCES "catalog"."financial_instrument" ("fin_id") DEFERRABLE INITIALLY IMMEDIATE;
 
@@ -781,10 +805,71 @@ ALTER TABLE "planning"."portfolio_snapshot_class" ADD FOREIGN KEY ("psc_psn_id")
 
 ALTER TABLE "debt"."debt" ADD FOREIGN KEY ("deb_cre_id") REFERENCES "debt"."creditor" ("cre_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "debt"."rate_history" ADD FOREIGN KEY ("rhi_deb_id") REFERENCES "debt"."debt" ("deb_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "debt"."rate_history"
+DROP CONSTRAINT IF EXISTS rate_history_rhi_deb_id_fkey;
 
+ALTER TABLE "debt"."rate_history"
+ADD CONSTRAINT fk_rate_history_debt
+FOREIGN KEY ("rhi_deb_id")
+REFERENCES "debt"."debt" ("deb_id")
+ON DELETE RESTRICT;
 ALTER TABLE "debt"."installment" ADD FOREIGN KEY ("inl_deb_id") REFERENCES "debt"."debt" ("deb_id") ON DELETE RESTRICT DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "debt"."payment" ADD FOREIGN KEY ("pay_deb_id") REFERENCES "debt"."debt" ("deb_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "debt"."payment" ADD FOREIGN KEY ("pay_inl_id") REFERENCES "debt"."installment" ("inl_id") ON DELETE RESTRICT DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE taxation.tax_loss_balance
+ADD CONSTRAINT chk_tax_loss_balance_nonnegative
+CHECK (tlb_balance >= 0);
+
+ALTER TABLE taxation.tax_rule_version
+ADD CONSTRAINT chk_tax_rule_version_day_range
+CHECK (
+    trv_min_days IS NULL
+    OR trv_max_days IS NULL
+    OR trv_min_days <= trv_max_days
+);
+
+ALTER TABLE debt.installment
+ADD CONSTRAINT chk_installment_amounts_non_negative
+CHECK (
+    inl_principal_amount >= 0
+    AND inl_interest_amount >= 0
+    AND inl_fees_amount >= 0
+    AND inl_total_amount >= 0
+    AND inl_paid_amount >= 0
+    AND inl_late_fees >= 0
+    AND inl_late_interest >= 0
+);
+
+ALTER TABLE debt.payment
+ADD CONSTRAINT chk_payment_amount_positive
+CHECK (pay_amount > 0);
+
+ALTER TABLE debt.payment
+ADD CONSTRAINT chk_payment_parts_non_negative
+CHECK (
+    pay_principal >= 0
+    AND pay_interest >= 0
+    AND pay_fees >= 0
+    AND pay_discount >= 0
+);
+
+ALTER TABLE portfolio.position
+ADD CONSTRAINT chk_position_quantity_non_negative
+CHECK (pos_quantity >= 0);
+
+ALTER TABLE portfolio.movement
+ADD CONSTRAINT chk_movement_gross_amount_non_negative
+CHECK (mov_gross_amount >= 0);
+
+ALTER TABLE planning.target_allocation
+ADD CONSTRAINT chk_target_allocation_percentage
+CHECK (tga_percentage >= 0 AND tga_percentage <= 100);
+
+ALTER TABLE taxation.tax_rule_version
+ADD CONSTRAINT chk_tax_rule_version_rate_non_negative
+CHECK (trv_rate >= 0);
+
+ALTER TABLE taxation.tax_loss_balance
+ADD CONSTRAINT chk_tax_loss_balance_non_negative
+CHECK (tlb_balance >= 0);
