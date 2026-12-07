@@ -8,7 +8,9 @@ CREATE SCHEMA "planning";
 
 CREATE SCHEMA "debt";
 
-CREATE SCHEMA "auth";
+CREATE SCHEMA "integration";
+
+CREATE SCHEMA "identity";
 
 CREATE SCHEMA "market";
 
@@ -18,10 +20,33 @@ CREATE TYPE "taxation"."calculation_basis" AS ENUM (
   'redemption_amount'
 );
 
+CREATE TYPE "taxation"."tax_operation_type" AS ENUM (
+  'buy',
+  'sell',
+  'dividend',
+  'interest_on_equity',
+  'fund_income',
+  'amortization',
+  'redemption',
+  'maturity',
+  'withholding'
+);
+
 CREATE TYPE "taxation"."assessment_type" AS ENUM (
   'monthly',
   'fund_tax_prepayment',
   'withholding'
+);
+
+CREATE TYPE "taxation"."assessment_status" AS ENUM (
+  'draft',
+  'calculated',
+  'confirmed'
+);
+
+CREATE TYPE "taxation"."tax_type" AS ENUM (
+  'income_tax',
+  'financial_operations_tax'
 );
 
 CREATE TYPE "catalog"."instrument_type" AS ENUM (
@@ -115,44 +140,109 @@ CREATE TYPE "debt"."payment_type" AS ENUM (
   'settlement'
 );
 
+CREATE TYPE "integration"."event_status" AS ENUM (
+  'pending',
+  'processing',
+  'published',
+  'failed'
+);
+
+CREATE TYPE "integration"."message_status" AS ENUM (
+  'pending',
+  'processing',
+  'processed',
+  'failed'
+);
+
 CREATE TABLE "taxation"."tax_regime" (
   "tre_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
-  "tre_name" varchar(80) UNIQUE NOT NULL,
-  "tre_description" text
+  "tre_code" varchar(50) UNIQUE NOT NULL,
+  "tre_name" varchar(100) NOT NULL,
+  "tre_description" text,
+  "tre_active" boolean NOT NULL DEFAULT true
 );
 
 CREATE TABLE "taxation"."tax_rule" (
   "tru_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
   "tru_tre_id" uuid NOT NULL,
-  "tru_calculation_basis" taxation.calculation_basis NOT NULL,
-  "tru_rate" numeric(7,4) NOT NULL,
-  "tru_min_days" int,
-  "tru_max_days" int,
-  "tru_monthly_exemption_amount" numeric(18,2),
-  "tru_valid_from" date NOT NULL,
-  "tru_valid_until" date
+  "tru_code" varchar(60) NOT NULL,
+  "tru_name" varchar(120) NOT NULL,
+  "tru_description" text,
+  "tru_tax_type" taxation.tax_type NOT NULL,
+  "tru_active" boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE "taxation"."tax_rule_version" (
+  "trv_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
+  "trv_tru_id" uuid NOT NULL,
+  "trv_calculation_basis" taxation.calculation_basis NOT NULL,
+  "trv_operation_type" taxation.tax_operation_type,
+  "trv_rate" numeric(7,4) NOT NULL,
+  "trv_min_days" int,
+  "trv_max_days" int,
+  "trv_monthly_exemption_amount" numeric(18,2),
+  "trv_valid_from" date NOT NULL,
+  "trv_valid_until" date,
+  "trv_created_at" timestamptz NOT NULL DEFAULT (now())
+);
+
+CREATE TABLE "taxation"."tax_operation" (
+  "top_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
+  "top_usr_id" uuid NOT NULL,
+  "top_event_id" uuid UNIQUE NOT NULL,
+  "top_mov_id" uuid NOT NULL,
+  "top_fin_id" uuid NOT NULL,
+  "top_tcl_id" uuid NOT NULL,
+  "top_operation_type" taxation.tax_operation_type NOT NULL,
+  "top_operation_date" date NOT NULL,
+  "top_quantity" numeric(24,8),
+  "top_gross_amount" numeric(18,2) NOT NULL,
+  "top_fees" numeric(18,2) NOT NULL DEFAULT 0,
+  "top_cost_basis" numeric(18,2),
+  "top_realized_profit" numeric(18,2),
+  "top_withheld_tax" numeric(18,2) NOT NULL DEFAULT 0,
+  "top_voided_at" timestamptz,
+  "top_void_reason" varchar(150),
+  "top_created_at" timestamptz NOT NULL DEFAULT (now())
 );
 
 CREATE TABLE "taxation"."tax_assessment" (
   "tas_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
   "tas_usr_id" uuid NOT NULL,
+  "tas_status" taxation.assessment_status NOT NULL DEFAULT 'draft',
   "tas_type" taxation.assessment_type NOT NULL,
   "tas_period" date NOT NULL,
   "tas_total_basis" numeric(18,2) NOT NULL DEFAULT 0,
   "tas_total_tax" numeric(18,2) NOT NULL DEFAULT 0,
-  "tas_accumulated_loss" numeric(18,2) NOT NULL DEFAULT 0,
   "tas_calculated_at" timestamptz NOT NULL DEFAULT (now())
+);
+
+CREATE TABLE "taxation"."tax_loss_balance" (
+  "tlb_id" uuid PRIMARY KEY,
+  "tlb_usr_id" uuid NOT NULL,
+  "tlb_tcl_id" uuid NOT NULL,
+  "tlb_balance" decimal(15,2) NOT NULL DEFAULT 0,
+  "tas_due_date" date,
+  "tlb_updated_at" timestamptz NOT NULL DEFAULT (now())
 );
 
 CREATE TABLE "taxation"."tax_assessment_item" (
   "tai_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
   "tai_tas_id" uuid NOT NULL,
-  "tai_mov_id" uuid NOT NULL,
-  "tai_tru_id" uuid NOT NULL,
+  "tai_top_id" uuid NOT NULL,
+  "tai_trv_id" uuid NOT NULL,
   "tai_basis_amount" numeric(18,2) NOT NULL,
   "tai_applied_rate" numeric(7,4) NOT NULL,
   "tai_calculated_tax" numeric(18,2) NOT NULL,
-  "tai_offset_loss" numeric(18,2) NOT NULL DEFAULT 0
+  "tai_offset_loss" numeric(18,2) NOT NULL DEFAULT 0,
+  "tai_withheld_tax" numeric(18,2) NOT NULL DEFAULT 0,
+  "tai_final_tax" numeric(18,2) NOT NULL
+);
+
+CREATE TABLE "taxation"."tax_rule_classification" (
+  "trc_tru_id" uuid NOT NULL,
+  "trc_tcl_id" uuid NOT NULL,
+  PRIMARY KEY ("trc_tru_id", "trc_tcl_id")
 );
 
 CREATE TABLE "catalog"."asset_class" (
@@ -163,8 +253,7 @@ CREATE TABLE "catalog"."asset_class" (
 
 CREATE TABLE "catalog"."tax_classification" (
   "tcl_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
-  "tcl_name" varchar(80) UNIQUE NOT NULL,
-  "tcl_tre_id" uuid NOT NULL
+  "tcl_name" varchar(80) UNIQUE NOT NULL
 );
 
 CREATE TABLE "catalog"."benchmark_index" (
@@ -210,7 +299,7 @@ CREATE TABLE "catalog"."broker" (
 
 CREATE TABLE "catalog"."offer" (
   "ofe_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
-  "ofe_ins_id" uuid NOT NULL,
+  "ofe_fin_id" uuid NOT NULL,
   "ofe_bro_id" uuid NOT NULL,
   "ofe_return_type" catalog.return_type,
   "ofe_index_percentage" numeric(7,3),
@@ -391,7 +480,37 @@ CREATE TABLE "debt"."payment" (
   "pay_created_at" timestamptz NOT NULL DEFAULT (now())
 );
 
-CREATE TABLE "auth"."user" (
+CREATE TABLE "integration"."outbox_event" (
+  "ove_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
+  "ove_source_context" varchar(50) NOT NULL,
+  "ove_aggregate_type" varchar(100) NOT NULL,
+  "ove_aggregate_id" uuid NOT NULL,
+  "ove_event_type" varchar(150) NOT NULL,
+  "ove_event_version" int NOT NULL DEFAULT 1,
+  "ove_payload" jsonb NOT NULL,
+  "ove_status" integration.event_status NOT NULL DEFAULT 'pending',
+  "ove_occurred_at" timestamptz NOT NULL,
+  "ove_created_at" timestamptz NOT NULL DEFAULT (now()),
+  "ove_published_at" timestamptz,
+  "ove_retry_count" int NOT NULL DEFAULT 0,
+  "ove_last_error" text,
+  "ove_locked_at" timestamptz,
+  "ove_locked_by" varchar(100)
+);
+
+CREATE TABLE "integration"."inbox_message" (
+  "inm_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
+  "inm_event_id" uuid NOT NULL,
+  "inm_consumer" varchar(50) NOT NULL,
+  "inm_payload" jsonb,
+  "inm_status" integration.message_status NOT NULL DEFAULT 'pending',
+  "inm_received_at" timestamptz NOT NULL DEFAULT (now()),
+  "inm_processed_at" timestamptz,
+  "inm_retry_count" int NOT NULL DEFAULT 0,
+  "inm_last_error" text
+);
+
+CREATE TABLE "identity"."app_user" (
   "usr_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
   "usr_name" varchar(120) NOT NULL,
   "usr_email" varchar(160) UNIQUE NOT NULL,
@@ -401,29 +520,29 @@ CREATE TABLE "auth"."user" (
   "usr_updated_at" timestamptz NOT NULL DEFAULT (now())
 );
 
-CREATE TABLE "auth"."user_session" (
-  "uss_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
-  "uss_usr_id" uuid NOT NULL,
-  "uss_token_hash" varchar(255) UNIQUE NOT NULL,
-  "uss_device_name" varchar(150),
-  "uss_ip_address" inet,
-  "uss_user_agent" text,
-  "uss_created_at" timestamptz NOT NULL,
-  "uss_last_activity_at" timestamptz,
-  "uss_expires_at" timestamptz NOT NULL,
-  "uss_revoked_at" timestamptz,
-  "uss_revocation_reason" varchar(50)
+CREATE TABLE "identity"."user_session" (
+  "ses_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
+  "ses_usr_id" uuid NOT NULL,
+  "ses_token_hash" varchar(255) UNIQUE NOT NULL,
+  "ses_device_name" varchar(150),
+  "ses_ip_address" inet,
+  "ses_user_agent" text,
+  "ses_created_at" timestamptz NOT NULL DEFAULT (now()),
+  "ses_last_activity_at" timestamptz,
+  "ses_expires_at" timestamptz NOT NULL,
+  "ses_revoked_at" timestamptz,
+  "ses_revocation_reason" varchar(50)
 );
 
-CREATE TABLE "auth"."user_security_state" (
-  "uss_usr_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
+CREATE TABLE "identity"."user_security_state" (
+  "uss_usr_id" uuid PRIMARY KEY,
   "uss_failed_attempts" int NOT NULL DEFAULT 0,
   "uss_locked_until" timestamptz,
   "uss_last_failed_at" timestamptz,
-  "uss_updated_at" timestamptz NOT NULL
+  "uss_updated_at" timestamptz NOT NULL DEFAULT (now())
 );
 
-CREATE TABLE "auth"."login_attempt" (
+CREATE TABLE "identity"."login_attempt" (
   "lat_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
   "lat_usr_id" uuid,
   "lat_identifier" varchar(255),
@@ -431,7 +550,7 @@ CREATE TABLE "auth"."login_attempt" (
   "lat_user_agent" text,
   "lat_success" boolean NOT NULL,
   "lat_failure_reason" varchar(50),
-  "lat_created_at" timestamptz NOT NULL
+  "lat_created_at" timestamptz NOT NULL DEFAULT (now())
 );
 
 CREATE TABLE "market"."data_provider" (
@@ -443,7 +562,7 @@ CREATE TABLE "market"."data_provider" (
 
 CREATE TABLE "market"."quote" (
   "quo_id" uuid PRIMARY KEY DEFAULT (gen_random_uuid()),
-  "quo_ins_id" uuid NOT NULL,
+  "quo_fin_id" uuid NOT NULL,
   "quo_dpr_id" uuid NOT NULL,
   "quo_reference_date" date NOT NULL,
   "quo_close_price" numeric(20,8) NOT NULL,
@@ -463,13 +582,25 @@ CREATE TABLE "market"."index_rate" (
   "ira_collected_at" timestamptz NOT NULL DEFAULT (now())
 );
 
-CREATE INDEX ON "taxation"."tax_rule" ("tru_tre_id", "tru_valid_from");
+CREATE UNIQUE INDEX ON "taxation"."tax_rule" ("tru_tre_id", "tru_code");
+
+CREATE INDEX ON "taxation"."tax_rule_version" ("trv_tru_id", "trv_valid_from");
+
+CREATE UNIQUE INDEX ON "taxation"."tax_operation" ("top_mov_id");
+
+CREATE INDEX ON "taxation"."tax_operation" ("top_usr_id", "top_operation_date");
+
+CREATE INDEX ON "taxation"."tax_operation" ("top_fin_id", "top_operation_date");
 
 CREATE UNIQUE INDEX ON "taxation"."tax_assessment" ("tas_usr_id", "tas_type", "tas_period");
+
+CREATE UNIQUE INDEX ON "taxation"."tax_loss_balance" ("tlb_usr_id", "tlb_tcl_id");
 
 CREATE INDEX ON "catalog"."financial_instrument" ("fin_acl_id");
 
 CREATE INDEX ON "catalog"."financial_instrument" ("fin_type");
+
+CREATE INDEX ON "catalog"."offer" ("ofe_fin_id", "ofe_bro_id");
 
 CREATE UNIQUE INDEX ON "portfolio"."portfolio" ("por_usr_id", "por_name");
 
@@ -477,11 +608,17 @@ CREATE UNIQUE INDEX ON "portfolio"."custody_account" ("cac_por_id", "cac_bro_id"
 
 CREATE UNIQUE INDEX ON "portfolio"."position" ("pos_cac_id", "pos_ofe_id");
 
+CREATE INDEX ON "portfolio"."position" ("pos_ofe_id");
+
 CREATE INDEX ON "portfolio"."movement" ("mov_pos_id", "mov_operation_date");
 
 CREATE INDEX ON "portfolio"."movement" ("mov_type");
 
 CREATE UNIQUE INDEX ON "planning"."target_allocation" ("tal_usr_id", "tal_acl_id");
+
+CREATE INDEX ON "planning"."goal" ("goa_usr_id");
+
+CREATE INDEX ON "planning"."goal_position" ("gpo_pos_id");
 
 CREATE UNIQUE INDEX ON "planning"."portfolio_snapshot" ("psn_por_id", "psn_reference_date");
 
@@ -495,27 +632,36 @@ CREATE INDEX ON "debt"."debt" ("deb_due_day");
 
 CREATE UNIQUE INDEX ON "debt"."rate_history" ("rhi_deb_id", "rhi_effective_from");
 
-CREATE UNIQUE INDEX ON "debt"."installment" ("inl_deb_id", "inl_number");
+CREATE UNIQUE INDEX ON "debt"."installment" ("inl_id", "inl_deb_id");
 
-CREATE INDEX ON "debt"."installment" ("inl_due_date", "inl_status");
+CREATE INDEX ON "integration"."outbox_event" ("ove_status", "ove_created_at");
 
-CREATE INDEX ON "debt"."payment" ("pay_deb_id", "pay_payment_date");
+CREATE INDEX ON "integration"."outbox_event" ("ove_source_context", "ove_aggregate_id");
 
-CREATE UNIQUE INDEX ON "market"."quote" ("quo_ins_id", "quo_dpr_id", "quo_reference_date");
+CREATE INDEX ON "integration"."outbox_event" ("ove_event_type", "ove_occurred_at");
 
-CREATE INDEX ON "market"."quote" ("quo_ins_id", "quo_reference_date");
+CREATE UNIQUE INDEX ON "integration"."inbox_message" ("inm_event_id", "inm_consumer");
+
+CREATE INDEX ON "integration"."inbox_message" ("inm_consumer", "inm_status", "inm_received_at");
+
+CREATE INDEX ON "identity"."user_session" ("ses_usr_id");
+
+CREATE INDEX ON "identity"."login_attempt" ("lat_usr_id", "lat_created_at");
+
+CREATE INDEX ON "identity"."login_attempt" ("lat_identifier", "lat_created_at");
+
+CREATE UNIQUE INDEX ON "market"."quote" ("quo_fin_id", "quo_dpr_id", "quo_reference_date");
+
+CREATE INDEX ON "market"."quote" ("quo_fin_id", "quo_reference_date");
 
 CREATE UNIQUE INDEX ON "market"."index_rate" ("ira_bin_id", "ira_dpr_id", "ira_reference_date");
 
-COMMENT ON COLUMN "taxation"."tax_regime"."tre_name" IS 'e.g. Regressive table, Flat 15%, Exempt, Fund tax prepayment';
+COMMENT ON TABLE "taxation"."tax_rule_version" IS 'Não permitir sobreposição de períodos de vigência
+para a mesma regra e combinação de condições.
 
-COMMENT ON COLUMN "taxation"."tax_rule"."tru_rate" IS 'Percentage. e.g. 22.5000';
-
-COMMENT ON COLUMN "taxation"."tax_rule"."tru_min_days" IS 'Start of the holding-period bracket (regressive table)';
-
-COMMENT ON COLUMN "taxation"."tax_rule"."tru_max_days" IS 'End of the bracket; null = no limit';
-
-COMMENT ON COLUMN "taxation"."tax_rule"."tru_monthly_exemption_amount" IS 'e.g. stock sales exemption up to a monthly threshold';
+Restrição implementada diretamente no PostgreSQL
+por meio de EXCLUDE CONSTRAINT.
+';
 
 COMMENT ON COLUMN "taxation"."tax_assessment"."tas_period" IS 'First day of the assessed month';
 
@@ -581,31 +727,29 @@ COMMENT ON COLUMN "debt"."debt"."deb_late_interest_rate" IS 'Late interest (% pe
 
 COMMENT ON TABLE "debt"."rate_history" IS 'Rate changes over time (floating or renegotiated rates).';
 
-COMMENT ON COLUMN "debt"."payment"."pay_inl_id" IS 'Null for payments not tied to a specific installment (e.g. early amortization)';
-
 COMMENT ON COLUMN "debt"."payment"."pay_discount_amount" IS 'Discount from early payment / settlement';
 
 COMMENT ON COLUMN "market"."data_provider"."dpr_name" IS 'e.g. BRAPI';
 
 COMMENT ON COLUMN "market"."index_rate"."ira_value" IS 'Rate in % for the period';
 
-ALTER TABLE "auth"."user_session" ADD FOREIGN KEY ("uss_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "identity"."user_session" ADD FOREIGN KEY ("ses_usr_id") REFERENCES "identity"."app_user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "auth"."user" ADD FOREIGN KEY ("usr_id") REFERENCES "auth"."user_security_state" ("uss_usr_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "identity"."app_user" ADD FOREIGN KEY ("usr_id") REFERENCES "identity"."user_security_state" ("uss_usr_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "auth"."login_attempt" ADD FOREIGN KEY ("lat_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "identity"."login_attempt" ADD FOREIGN KEY ("lat_usr_id") REFERENCES "identity"."app_user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "taxation"."tax_rule" ADD FOREIGN KEY ("tru_tre_id") REFERENCES "taxation"."tax_regime" ("tre_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "taxation"."tax_assessment" ADD FOREIGN KEY ("tas_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "taxation"."tax_rule_version" ADD FOREIGN KEY ("trv_tru_id") REFERENCES "taxation"."tax_rule" ("tru_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "taxation"."tax_assessment_item" ADD FOREIGN KEY ("tai_tas_id") REFERENCES "taxation"."tax_assessment" ("tas_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "taxation"."tax_assessment_item" ADD FOREIGN KEY ("tai_mov_id") REFERENCES "portfolio"."movement" ("mov_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "taxation"."tax_assessment_item" ADD FOREIGN KEY ("tai_top_id") REFERENCES "taxation"."tax_operation" ("top_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "taxation"."tax_assessment_item" ADD FOREIGN KEY ("tai_tru_id") REFERENCES "taxation"."tax_rule" ("tru_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "taxation"."tax_assessment_item" ADD FOREIGN KEY ("tai_trv_id") REFERENCES "taxation"."tax_rule_version" ("trv_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "catalog"."tax_classification" ADD FOREIGN KEY ("tcl_tre_id") REFERENCES "taxation"."tax_regime" ("tre_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "taxation"."tax_rule_classification" ADD FOREIGN KEY ("trc_tru_id") REFERENCES "taxation"."tax_rule" ("tru_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "catalog"."financial_instrument" ADD FOREIGN KEY ("fin_acl_id") REFERENCES "catalog"."asset_class" ("acl_id") DEFERRABLE INITIALLY IMMEDIATE;
 
@@ -615,64 +759,32 @@ ALTER TABLE "catalog"."financial_instrument" ADD FOREIGN KEY ("fin_bin_id") REFE
 
 ALTER TABLE "catalog"."financial_instrument" ADD FOREIGN KEY ("fin_id") REFERENCES "catalog"."investment_fund" ("ifu_fin_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "catalog"."offer" ADD FOREIGN KEY ("ofe_ins_id") REFERENCES "catalog"."financial_instrument" ("fin_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "catalog"."offer" ADD FOREIGN KEY ("ofe_fin_id") REFERENCES "catalog"."financial_instrument" ("fin_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "catalog"."offer" ADD FOREIGN KEY ("ofe_bro_id") REFERENCES "catalog"."broker" ("bro_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "market"."quote" ADD FOREIGN KEY ("quo_ins_id") REFERENCES "catalog"."financial_instrument" ("fin_id") DEFERRABLE INITIALLY IMMEDIATE;
-
 ALTER TABLE "market"."quote" ADD FOREIGN KEY ("quo_dpr_id") REFERENCES "market"."data_provider" ("dpr_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "market"."index_rate" ADD FOREIGN KEY ("ira_bin_id") REFERENCES "catalog"."benchmark_index" ("bin_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "market"."index_rate" ADD FOREIGN KEY ("ira_dpr_id") REFERENCES "market"."data_provider" ("dpr_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "portfolio"."portfolio" ADD FOREIGN KEY ("por_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
-
 ALTER TABLE "portfolio"."custody_account" ADD FOREIGN KEY ("cac_por_id") REFERENCES "portfolio"."portfolio" ("por_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "portfolio"."custody_account" ADD FOREIGN KEY ("cac_bro_id") REFERENCES "catalog"."broker" ("bro_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "portfolio"."position" ADD FOREIGN KEY ("pos_cac_id") REFERENCES "portfolio"."custody_account" ("cac_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "portfolio"."position" ADD FOREIGN KEY ("pos_ofe_id") REFERENCES "catalog"."offer" ("ofe_id") DEFERRABLE INITIALLY IMMEDIATE;
-
 ALTER TABLE "portfolio"."movement" ADD FOREIGN KEY ("mov_pos_id") REFERENCES "portfolio"."position" ("pos_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "planning"."target_allocation" ADD FOREIGN KEY ("tal_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "planning"."target_allocation" ADD FOREIGN KEY ("tal_acl_id") REFERENCES "catalog"."asset_class" ("acl_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "planning"."goal" ADD FOREIGN KEY ("goa_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "planning"."goal_position" ADD FOREIGN KEY ("gpo_goa_id") REFERENCES "planning"."goal" ("goa_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "planning"."goal_position" ADD FOREIGN KEY ("gpo_pos_id") REFERENCES "portfolio"."position" ("pos_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "planning"."projection" ADD FOREIGN KEY ("pro_por_id") REFERENCES "portfolio"."portfolio" ("por_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
-
 ALTER TABLE "planning"."projection" ADD FOREIGN KEY ("pro_goa_id") REFERENCES "planning"."goal" ("goa_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "planning"."portfolio_snapshot" ADD FOREIGN KEY ("psn_por_id") REFERENCES "portfolio"."portfolio" ("por_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "planning"."portfolio_snapshot_class" ADD FOREIGN KEY ("psc_psn_id") REFERENCES "planning"."portfolio_snapshot" ("psn_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "planning"."portfolio_snapshot_class" ADD FOREIGN KEY ("psc_acl_id") REFERENCES "catalog"."asset_class" ("acl_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "debt"."creditor" ADD FOREIGN KEY ("cre_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "debt"."debt" ADD FOREIGN KEY ("deb_usr_id") REFERENCES "auth"."user" ("usr_id") DEFERRABLE INITIALLY IMMEDIATE;
-
 ALTER TABLE "debt"."debt" ADD FOREIGN KEY ("deb_cre_id") REFERENCES "debt"."creditor" ("cre_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "debt"."debt" ADD FOREIGN KEY ("deb_goa_id") REFERENCES "planning"."goal" ("goa_id") DEFERRABLE INITIALLY IMMEDIATE;
-
-ALTER TABLE "debt"."debt" ADD FOREIGN KEY ("deb_bin_id") REFERENCES "catalog"."benchmark_index" ("bin_id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "debt"."rate_history" ADD FOREIGN KEY ("rhi_deb_id") REFERENCES "debt"."debt" ("deb_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "debt"."installment" ADD FOREIGN KEY ("inl_deb_id") REFERENCES "debt"."debt" ("deb_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "debt"."installment" ADD FOREIGN KEY ("inl_deb_id") REFERENCES "debt"."debt" ("deb_id") ON DELETE RESTRICT DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "debt"."payment" ADD FOREIGN KEY ("pay_deb_id") REFERENCES "debt"."debt" ("deb_id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "debt"."payment" ADD FOREIGN KEY ("pay_deb_id") REFERENCES "debt"."debt" ("deb_id") DEFERRABLE INITIALLY IMMEDIATE;
 
-ALTER TABLE "debt"."payment" ADD FOREIGN KEY ("pay_inl_id") REFERENCES "debt"."installment" ("inl_id") DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "debt"."payment" ADD FOREIGN KEY ("pay_inl_id") REFERENCES "debt"."installment" ("inl_id") ON DELETE RESTRICT DEFERRABLE INITIALLY IMMEDIATE;
